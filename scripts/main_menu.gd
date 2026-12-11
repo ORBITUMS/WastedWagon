@@ -12,6 +12,12 @@ var devs_box: VBoxContainer
 var rainbow_letters: Array[Label] = []
 var sound_btn: Button
 var radio_btn: Button
+const GITHUB_API_LATEST := "https://api.github.com/repos/ORBITUMS/WastedWagon/releases/latest"
+const GITHUB_RELEASES_FALLBACK := "https://github.com/ORBITUMS/WastedWagon/releases/latest"
+
+var update_http: HTTPRequest
+var update_btn: Button
+var update_download_url: String = ""
 
 const RADIO_NAMES: Array[String] = ["ВЫКЛ", "1: КЛАССИКА", "2: ФОНК", "3: HOTLINE 1", "4: HOTLINE 2", "5: HOTLINE 3"]
 
@@ -150,6 +156,14 @@ func _ready() -> void:
 		main_box.visible = true
 	, Color(0.32, 0.22, 0.24), 26)
 
+	# Кнопка обновления (появится сама, если на GitHub вышла новая версия)
+	update_btn = _make_game_btn(self, "ОБНОВИТЬ", _on_update_pressed, Color(0.16, 0.56, 0.28), 24)
+	update_btn.position = Vector2(316, 236)
+	update_btn.size = Vector2(152, 24)
+	update_btn.visible = false
+
+	_check_github_updates()
+
 func _make_game_btn(parent: Node, text: String, callback: Callable, col: Color, height: int = 28) -> Button:
 	var b := Button.new()
 	b.text = text
@@ -280,3 +294,45 @@ func _cycle_default_radio() -> void:
 func _update_settings_labels() -> void:
 	sound_btn.text = "ЗВУК: ВКЛ" if GameState.sound_enabled else "ЗВУК: ВЫКЛ"
 	radio_btn.text = "РАДИО: " + RADIO_NAMES[GameState.default_radio_station]
+
+func _check_github_updates() -> void:
+	update_http = HTTPRequest.new()
+	update_http.timeout = 8.0
+	add_child(update_http)
+	update_http.request_completed.connect(_on_update_check_completed)
+	var headers := PackedStringArray([
+		"User-Agent: WastedWagon-Updater",
+		"Accept: application/vnd.github+json"
+	])
+	update_http.request(GITHUB_API_LATEST, headers)
+
+func _on_update_check_completed(result: int, response_code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
+	if result != HTTPRequest.RESULT_SUCCESS or response_code != 200:
+		return
+	var parsed: Variant = JSON.parse_string(body.get_string_from_utf8())
+	if typeof(parsed) != TYPE_DICTIONARY:
+		return
+	var data: Dictionary = parsed
+	var latest_tag: String = str(data.get("tag_name", "")).strip_edges()
+	if latest_tag.is_empty() or latest_tag == GameState.APP_VERSION:
+		return
+
+	# Ищем прямую ссылку на .apk среди прикреплённых файлов релиза
+	var apk_url: String = ""
+	var assets: Variant = data.get("assets", [])
+	if typeof(assets) == TYPE_ARRAY:
+		for item in assets:
+			if typeof(item) == TYPE_DICTIONARY:
+				var fname: String = str(item.get("name", "")).to_lower()
+				if fname.ends_with(".apk"):
+					apk_url = str(item.get("browser_download_url", ""))
+					break
+
+	update_download_url = apk_url if not apk_url.is_empty() else str(data.get("html_url", GITHUB_RELEASES_FALLBACK))
+	update_btn.text = "ОБНОВИТЬ (%s)" % latest_tag
+	update_btn.visible = true
+
+func _on_update_pressed() -> void:
+	SoundFX.play(SoundFX.snd_click)
+	if not update_download_url.is_empty():
+		OS.shell_open(update_download_url)

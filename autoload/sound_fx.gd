@@ -30,6 +30,12 @@ var snd_dice: AudioStreamWAV
 var snd_coin: AudioStreamWAV
 var snd_pig_angry: AudioStreamWAV
 var snd_swipe: AudioStreamWAV
+var snd_cough: AudioStreamWAV
+var snd_siren: AudioStreamWAV
+var snd_shotgun: AudioStreamWAV
+var snd_reload: AudioStreamWAV
+var snd_explosion: AudioStreamWAV
+var snd_pump: AudioStreamWAV
 
 func _ready() -> void:
 	_build_sounds()
@@ -335,6 +341,12 @@ func _build_sounds() -> void:
 	snd_coin = _tone(1280.0, 1760.0, 0.11, "square", 0.42)
 	snd_pig_angry = _tone(190.0, 85.0, 0.42, "saw", 0.85)
 	snd_swipe = _tone(340.0, 680.0, 0.07, "sine", 0.45)
+	snd_cough = _cough_sound()
+	snd_siren = _siren_sound()
+	snd_shotgun = _shotgun_sound()
+	snd_reload = _reload_sound()
+	snd_explosion = _explosion_sound()
+	snd_pump = _pump_sound()
 
 func _tone(f1: float, f2: float, dur: float, mode: String, amp: float) -> AudioStreamWAV:
 	var n: int = int(RATE * dur)
@@ -475,3 +487,117 @@ func play(stream: AudioStreamWAV, vol_db: float = -6.0, pitch: float = 1.0) -> v
 	add_child(p)
 	p.finished.connect(p.queue_free)
 	p.play()
+func _cough_sound() -> AudioStreamWAV:
+	# Реалистичный надрывный кашель курильщика (3 толчка + резонанс горла + хриплый вдох)
+	var dur: float = 0.86
+	var n: int = int(RATE * dur)
+	var s := PackedFloat32Array()
+	s.resize(n)
+	var lp: float = 0.0
+	var bp: float = 0.0
+	for i in range(n):
+		var t: float = float(i) / float(RATE)
+		var env: float = 0.0
+		var pitch: float = 125.0
+		if t >= 0.02 and t < 0.19:
+			var k: float = (t - 0.02) / 0.17
+			env = pow(sin(k * PI), 0.55) * (1.0 - k * 0.35)
+			pitch = lerpf(145.0, 95.0, k)
+		elif t >= 0.25 and t < 0.44:
+			var k: float = (t - 0.25) / 0.19
+			env = pow(sin(k * PI), 0.5) * 1.05
+			pitch = lerpf(138.0, 88.0, k)
+		elif t >= 0.50 and t < 0.72:
+			var k: float = (t - 0.50) / 0.22
+			env = pow(sin(k * PI), 0.45) * 1.15
+			pitch = lerpf(128.0, 76.0, k)
+		elif t >= 0.74 and t < 0.85:
+			# Короткий хриплый вдох после приступа
+			var k: float = (t - 0.74) / 0.11
+			env = sin(k * PI) * 0.28
+			pitch = 320.0
+
+		var noise: float = randf_range(-1.0, 1.0)
+		# Полосовой фильтр (эмуляция резонанса груди и горла ~650 Гц)
+		var f: float = 0.36 if t < 0.73 else 0.58
+		lp += f * bp
+		var hp: float = noise - lp - 0.48 * bp
+		bp += f * hp
+
+		var glottal: float = (1.0 if fmod(t * pitch, 1.0) < 0.32 else -0.5) * 0.42
+		var chest: float = sin(TAU * (pitch * 0.85) * t) * 0.45
+		var raw: float = (bp * 1.35 + glottal * 0.45 + chest * 0.55) if t < 0.73 else (bp * 1.1 + hp * 0.4)
+		s[i] = clampf(raw * env * 1.15, -0.98, 0.98)
+	return _pack_wav(s)
+
+func _pump_sound() -> AudioStreamWAV:
+	# Чёткий помповый «чик-чак» при передёргивании цевья
+	var dur: float = 0.28
+	var n: int = int(RATE * dur)
+	var s := PackedFloat32Array()
+	s.resize(n)
+	for i in range(n):
+		var t: float = float(i) / float(RATE)
+		var v: float = 0.0
+		if t < 0.09:
+			var k: float = t / 0.09
+			var e: float = pow(1.0 - k, 1.6)
+			v = (randf_range(-0.8, 0.8) * 0.65 + sin(TAU * 1650.0 * t) * 0.35 + sin(TAU * 310.0 * t) * 0.45) * e
+		elif t >= 0.14 and t < 0.26:
+			var k: float = (t - 0.14) / 0.12
+			var e: float = pow(1.0 - k, 1.4)
+			v = (randf_range(-0.7, 0.7) * 0.55 + sin(TAU * 1180.0 * t) * 0.35 + sin(TAU * 210.0 * t) * 0.65) * e
+		s[i] = clampf(v * 1.1, -0.98, 0.98)
+	return _pack_wav(s)
+
+func _siren_sound() -> AudioStreamWAV:
+	var n: int = int(RATE * 0.72)
+	var s := PackedFloat32Array()
+	s.resize(n)
+	var phase: float = 0.0
+	for i in range(n):
+		var t: float = float(i) / float(RATE)
+		var freq: float = lerpf(640.0, 980.0, 0.5 + 0.5 * sin(TAU * 1.6 * t))
+		phase += freq / float(RATE)
+		var sq: float = 1.0 if fmod(phase, 1.0) < 0.5 else -1.0
+		s[i] = sq * 0.42
+	return _pack_wav(s)
+
+func _shotgun_sound() -> AudioStreamWAV:
+	var n: int = int(RATE * 0.48)
+	var s := PackedFloat32Array()
+	s.resize(n)
+	for i in range(n):
+		var k: float = float(i) / float(n)
+		var t: float = float(i) / float(RATE)
+		var punch: float = sin(TAU * lerpf(180.0, 38.0, minf(1.0, k * 4.0)) * t) * pow(1.0 - k, 1.5)
+		var blast: float = randf_range(-1.0, 1.0) * pow(1.0 - k, 1.9)
+		s[i] = clampf((punch * 0.75 + blast * 0.95) * 1.35, -0.98, 0.98)
+	return _pack_wav(s)
+
+func _reload_sound() -> AudioStreamWAV:
+	var n: int = int(RATE * 0.22)
+	var s := PackedFloat32Array()
+	s.resize(n)
+	for i in range(n):
+		var t: float = float(i) / float(RATE)
+		var v: float = 0.0
+		if t < 0.07:
+			v = (sin(TAU * 620.0 * t) * 0.5 + randf_range(-0.5, 0.5)) * (1.0 - t / 0.07)
+		elif t > 0.12:
+			var dt: float = (t - 0.12) / 0.10
+			v = (sin(TAU * 340.0 * t) * 0.6 + randf_range(-0.4, 0.4)) * (1.0 - dt)
+		s[i] = clampf(v * 0.85, -0.98, 0.98)
+	return _pack_wav(s)
+
+func _explosion_sound() -> AudioStreamWAV:
+	var n: int = int(RATE * 0.95)
+	var s := PackedFloat32Array()
+	s.resize(n)
+	for i in range(n):
+		var k: float = float(i) / float(n)
+		var t: float = float(i) / float(RATE)
+		var sub: float = sin(TAU * lerpf(92.0, 26.0, k) * t) * pow(1.0 - k, 1.1)
+		var roar: float = randf_range(-1.0, 1.0) * pow(1.0 - k, 1.35)
+		s[i] = clampf((sub * 0.85 + roar * 0.80) * 1.4, -0.98, 0.98)
+	return _pack_wav(s)
