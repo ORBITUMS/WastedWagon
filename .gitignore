@@ -1,0 +1,29 @@
+# Godot 4 cache and internal metadata
+.godot/
+
+# Compiled Android builds and signing artifacts
+*.apk
+*.aab
+*.apks
+*.idsig
+*.keystore
+*.jks
+
+# Local overrides and sensitive export configs
+override.cfg
+export_presets.cfg
+
+# Godot-specific temporary and mono/build files
+.import/
+*.translation
+.mono/
+data_*/
+mono_crash.*.json
+
+# OS & Editor artifacts
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+*~
